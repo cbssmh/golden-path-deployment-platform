@@ -21,10 +21,6 @@ if [[ "${argocd_server_image}" != "quay.io/argoproj/argocd:${ARGOCD_VERSION}" ]]
   exit 1
 fi
 echo "Argo CD server image is ${argocd_server_image}."
-kubectl get application root-applications -n "${ARGOCD_NAMESPACE}" >/dev/null
-kubectl get appproject golden-path-platform -n "${ARGOCD_NAMESPACE}" >/dev/null
-kubectl get appproject golden-path-service-a -n "${ARGOCD_NAMESPACE}" >/dev/null
-
 default_sources="$(kubectl get appproject default -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.sourceRepos}')"
 default_destinations="$(kubectl get appproject default -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.destinations}')"
 if [[ "${default_sources}" != "[]" || "${default_destinations}" != "[]" ]]; then
@@ -48,28 +44,47 @@ wait_for_application() {
   return 1
 }
 
-wait_for_application root-applications
-wait_for_application service-a
-root_project="$(kubectl get application root-applications -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.project}')"
-service_project="$(kubectl get application service-a -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.project}')"
-if [[ "${root_project}" != "golden-path-platform" ]]; then
-  echo "Root Application uses unexpected project: ${root_project}" >&2
-  exit 1
-fi
-if [[ "${service_project}" != "golden-path-service-a" ]]; then
-  echo "Service A Application uses unexpected project: ${service_project}" >&2
-  exit 1
-fi
+applications=(root-applications service-a-identity dev-resource-governance dev-admission service-a)
+# Argo CD creates child Applications and AppProjects asynchronously, so wait first.
+for application in "${applications[@]}"; do
+  wait_for_application "${application}"
+done
+
+check_project() {
+  local application="$1"
+  local expected="$2"
+  local actual
+  kubectl get appproject "${expected}" -n "${ARGOCD_NAMESPACE}" >/dev/null
+  actual="$(kubectl get application "${application}" -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.project}')"
+  if [[ "${actual}" != "${expected}" ]]; then
+    echo "Application '${application}' uses unexpected project: ${actual}" >&2
+    exit 1
+  fi
+}
+
+check_project root-applications golden-path-platform
+check_project service-a golden-path-service-a
+check_project service-a-identity golden-path-service-a-identity
+check_project dev-resource-governance golden-path-dev-governance
+check_project dev-admission golden-path-dev-admission
 echo "Applications use dedicated platform and workload projects."
+
 kubectl get namespace "${SERVICE_A_NAMESPACE}" >/dev/null
-for application in root-applications service-a; do
+for application in "${applications[@]}"; do
   revision="$(kubectl get application "${application}" -n "${ARGOCD_NAMESPACE}" -o jsonpath='{.spec.source.targetRevision}')"
   if [[ "${revision}" != "${GITOPS_TARGET_REVISION}" ]]; then
     echo "Application '${application}' does not use ${GITOPS_TARGET_REVISION}: ${revision}" >&2
     exit 1
   fi
-  echo "Application '${application}' targets immutable GitOps revision ${revision}."
+  echo "Application '${application}' targets GitOps revision ${revision}."
 done
+
+binding_actions="$(kubectl get validatingadmissionpolicybinding golden-path-deployment-contract-dev -o jsonpath='{.spec.validationActions}')"
+if [[ "${binding_actions}" != *'"Deny"'* ]]; then
+  echo "Admission binding does not reject violations: ${binding_actions}" >&2
+  exit 1
+fi
+echo "Admission binding rejects violations (Deny)."
 kubectl rollout status deployment/"${SERVICE_A_NAME}" -n "${SERVICE_A_NAMESPACE}" --timeout=180s
 kubectl wait -n "${SERVICE_A_NAMESPACE}" --for=condition=Ready pod -l "app.kubernetes.io/name=${SERVICE_A_NAME}" --timeout=180s
 service_a_image_id="$(kubectl get pods -n "${SERVICE_A_NAMESPACE}" -l "app.kubernetes.io/name=${SERVICE_A_NAME}" -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
