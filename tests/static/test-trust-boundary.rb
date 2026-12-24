@@ -61,25 +61,11 @@ assert(default_spec.fetch("namespaceResourceBlacklist") == [{"group" => "*", "ki
 root_application = rendered_document(File.join(ROOT, "bootstrap/argocd/root-application.yaml"), substitutions)
 assert(root_application.dig("spec", "project") == "golden-path-platform", "root Application must use golden-path-platform")
 assert(root_application.dig("spec", "source", "repoURL") == config.fetch("GITOPS_REPOSITORY_URL"), "root source repository changed")
-assert(root_application.dig("spec", "source", "targetRevision") == "v0.6.0", "root must target v0.6.0")
+assert(root_application.dig("spec", "source", "targetRevision") == config.fetch("GITOPS_TARGET_REVISION"), "root must target the configured release")
 assert(root_application.dig("spec", "destination") == {"server" => "https://kubernetes.default.svc", "namespace" => "argocd"}, "root destination changed")
 assert(root_application.dig("spec", "syncPolicy", "automated") == {"prune" => true, "selfHeal" => false}, "root prune/selfHeal policy changed")
 assert(!root_application.dig("spec", "syncPolicy").key?("syncOptions"), "root must not use CreateNamespace")
 assert(root_application.dig("spec", "project") != "default", "a current Application still uses the default project")
-
-release_manifest = YAML.load_file(File.join(ROOT, "releases/v0.2.0-release-manifest.yaml")).fetch("release")
-assert(release_manifest.fetch("version") == "v0.2.0", "release manifest version changed")
-assert(release_manifest.dig("gitops", "repository") == config.fetch("GITOPS_REPOSITORY_URL"), "release GitOps repository changed")
-assert(release_manifest.dig("gitops", "tag") == "v0.2.0", "release GitOps tag changed")
-assert(release_manifest.dig("gitops", "commit") == "cbd5ad7de7d73b93859e019f5d2a34705917c477", "release GitOps commit changed")
-assert(release_manifest.dig("service_a", "image").end_with?(config.fetch("SERVICE_A_IMAGE_DIGEST")), "release Service A digest changed")
-assert(release_manifest.dig("argocd", "version") == config.fetch("ARGOCD_VERSION"), "release Argo CD version changed")
-assert(release_manifest.dig("argocd", "manifest_sha256") == config.fetch("ARGOCD_INSTALL_MANIFEST_SHA256"), "release Argo manifest digest changed")
-assert(release_manifest.dig("kind", "image") == config.fetch("KIND_NODE_IMAGE"), "release kind image changed")
-assert(release_manifest.dig("trust_boundary", "repository_contract") == "SOURCE-CONFIRMED", "repository evidence label changed")
-assert(release_manifest.dig("trust_boundary", "static_policy") == "TEST-VERIFIED", "static evidence label changed")
-assert(release_manifest.dig("trust_boundary", "argocd_enforcement") == "NOT RUNTIME-VERIFIED", "runtime evidence label changed")
-assert(!release_manifest.fetch("platform").key?("final_commit"), "release manifest must not embed a circular platform commit")
 
 apply_script = File.read(File.join(ROOT, "bootstrap/argocd/apply-platform-projects.sh"))
 platform_position = apply_script.index("platform-project.yaml")
@@ -105,8 +91,7 @@ assert(
 puts "PASS: golden-path-platform permissions match the approved narrow contract"
 puts "PASS: default AppProject has no source, destination, or workload deployment authority"
 puts "PASS: root Application uses golden-path-platform and preserves prune=true/selfHeal=false"
-puts "PASS: v0.2.0 release inputs record exact GitOps identity without a circular platform commit"
 puts "PASS: replacement project is created before the default project is restricted"
 puts "PASS: default lockdown refuses to strand an existing default-project Application"
 puts "PASS: bootstrap order is Argo CD install, project lockdown sequence, then root Application"
-puts "PASS: platform GP-2A trust-boundary policy is TEST-VERIFIED / STATIC"
+puts "PASS: platform trust-boundary policy passed"

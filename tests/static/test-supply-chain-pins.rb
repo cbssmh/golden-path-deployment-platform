@@ -55,4 +55,4 @@ end
 
 abort("FAIL: #{failures.join('; ')}") unless failures.empty?
 
-puts 'PASS: SC-1 Platform supply-chain pins are enforced.'
+puts 'PASS: Platform supply-chain pins are enforced.'

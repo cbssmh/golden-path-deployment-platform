@@ -9,6 +9,7 @@ tmp_response="$(mktemp)"
 cleanup() {
   if [[ -n "${port_forward_pid:-}" ]]; then
     kill "${port_forward_pid}" 2>/dev/null || true
+    wait "${port_forward_pid}" 2>/dev/null || true
   fi
   rm -f "${tmp_response}"
 }
@@ -27,3 +28,4 @@ grep -F '"service": "service-a"' "${tmp_response}" >/dev/null
 grep -F '"version": "0.1.0"' "${tmp_response}" >/dev/null
 grep -F '"status": "running"' "${tmp_response}" >/dev/null
 cat "${tmp_response}"
+echo
