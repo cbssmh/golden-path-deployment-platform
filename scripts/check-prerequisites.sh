@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-required=(docker kind kubectl make git curl)
-optional=(shellcheck yamllint kubeconform)
+required=(docker kind kubectl make git curl ruby shasum)
+optional=(shellcheck yamllint)
 missing=0
 
 for tool in "${required[@]}"; do
