@@ -42,6 +42,7 @@ NOT_CHECKED = [
     "changes to immutable fields of an existing Deployment",
     "Argo CD AppProject limits",
     "whether the containers actually start",
+    "differences between this kustomize and the one in Argo CD",
 ]
 CANARY_IMAGE = "ghcr.io/cbssmh/precheck-canary"
 

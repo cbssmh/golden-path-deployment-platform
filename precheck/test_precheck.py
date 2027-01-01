@@ -19,12 +19,27 @@ spec:
 """
 
 
+# What a bootstrapped cluster answers to each canary.
+CANARY_REPLIES = {
+    "admission": "ValidatingAdmissionPolicy 'golden-path-deployment-contract' denied",
+    "pod-security": 'violates PodSecurity "restricted"',
+    "limit-range": "maximum cpu usage per Container is 250m",
+}
+
+
+def canary_rule(obj):
+    if obj["kind"] == "Deployment":
+        return "admission"
+    security = obj["spec"]["containers"][0]["securityContext"]
+    return "pod-security" if security.get("privileged") else "limit-range"
+
+
 class FakeKubectl:
     def __init__(self, rendered=DEPLOYMENT, server=SERVER, replies=None,
-                 accept_canaries=False):
+                 missing_rule=None):
         self.rendered, self.server = rendered, server
         self.replies = replies or {}
-        self.accept_canaries = accept_canaries
+        self.missing_rule = missing_rule
         self.created = []
 
     def __call__(self, args, stdin=None):
@@ -35,10 +50,10 @@ class FakeKubectl:
         assert "--dry-run=server" in args, args
         obj = json.loads(stdin)
         if obj["metadata"]["generateName"] == "precheck-canary-":
-            if self.accept_canaries:
+            rule = canary_rule(obj)
+            if rule == self.missing_rule:
                 return 0, stdin, ""
-            return 1, "", ("golden-path-deployment-contract violates PodSecurity "
-                           "maximum cpu")
+            return 1, "", CANARY_REPLIES[rule]
         self.created.append(obj)
         return self.replies.get(obj["kind"], (0, stdin, ""))
 
@@ -89,8 +104,14 @@ class PrecheckTest(unittest.TestCase):
         self.assertEqual(result["violations"][0]["stage"], "Pod")
         self.assertTrue(result["warnings"])
 
-    def test_missing_rules_are_an_error(self):
-        self.assert_error("not active", fake=FakeKubectl(accept_canaries=True))
+    def test_each_missing_rule_is_an_error(self):
+        for rule, name in (("admission", "admission policy"),
+                           ("pod-security", "Pod Security"),
+                           ("limit-range", "LimitRange")):
+            with self.subTest(rule):
+                fake = FakeKubectl(missing_rule=rule)
+                self.assert_error(f"{name} rule is not active", fake=fake)
+                self.assertEqual(fake.created, [])
 
     def test_permission_and_connection_failures_are_errors(self):
         for message in ('User "x" cannot create resource "pods"',

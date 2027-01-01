@@ -50,5 +50,13 @@ flowchart LR
 
 ## Development
 
+The unit tests in `precheck/` need Python 3 with PyYAML:
+
+```bash
+python3 -m venv /tmp/precheck-venv
+/tmp/precheck-venv/bin/pip install PyYAML==6.0.3
+PATH="/tmp/precheck-venv/bin:$PATH" make ci
+```
+
 `make ci` runs the checks. See [security boundaries](docs/security.md) for what
 this does not protect against.
