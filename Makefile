@@ -41,6 +41,7 @@ verify-gitops-release:
 ci:
 	@./tests/static/test-makefile.sh
 	@ruby tests/static/test-supply-chain-pins.rb
+	@PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -q -s precheck
 	@$(MAKE) lint
 	@$(MAKE) validate
 	@$(MAKE) verify-gitops-release
