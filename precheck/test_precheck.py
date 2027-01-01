@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import precheck
 
@@ -36,15 +37,19 @@ def canary_rule(obj):
 
 class FakeKubectl:
     def __init__(self, rendered=DEPLOYMENT, server=SERVER, replies=None,
-                 missing_rule=None):
+                 missing_rule=None, whoami=None):
         self.rendered, self.server = rendered, server
         self.replies = replies or {}
         self.missing_rule = missing_rule
+        self.whoami = whoami or (0, json.dumps(
+            {"status": {"userInfo": {"username": precheck.ACCOUNT}}}), "")
         self.created = []
 
     def __call__(self, args, stdin=None):
         if args[0] == "config":
             return 0, json.dumps(self.server), ""
+        if "whoami" in args:
+            return self.whoami
         if args[0] == "kustomize":
             return 0, self.rendered, ""
         assert "--dry-run=server" in args, args
@@ -124,6 +129,26 @@ class PrecheckTest(unittest.TestCase):
         self.assert_error("kind", context="prod")
         remote = {"clusters": [{"cluster": {"server": "https://10.0.0.1:6443"}}]}
         self.assert_error("127.0.0.1", fake=FakeKubectl(server=remote))
+
+    def test_only_the_precheck_account_is_accepted(self):
+        admin = (0, json.dumps(
+            {"status": {"userInfo": {"username": "kubernetes-admin"}}}), "")
+        fake = FakeKubectl(whoami=admin)
+        self.assert_error("must belong to", fake=fake)
+        self.assertEqual(fake.created, [])
+        self.assert_error("precheck-kubeconfig", fake=FakeKubectl(
+            whoami=(1, "", "error: You must be logged in")))
+
+    def test_kubectl_uses_only_the_given_kubeconfig(self):
+        with self.assertRaisesRegex(precheck.CheckError, "precheck-kubeconfig"):
+            precheck.kubectl_with(self.tmp / "missing")
+        config = self.tmp / "config"
+        config.write_text("")
+        with mock.patch.object(precheck.subprocess, "run") as run:
+            precheck.kubectl_with(config)(["get"])
+        self.assertEqual(run.call_args.args[0],
+                         ["kubectl", "--kubeconfig", str(config), "get"])
+        self.assertEqual(run.call_args.kwargs["input"], "")
 
     def test_overlay_must_stay_inside_gitops(self):
         self.assert_error("leaves", overlay="..")
