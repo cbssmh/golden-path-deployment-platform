@@ -35,6 +35,9 @@ jobs:
           python -m pip install --disable-pip-version-check \
             --require-hashes --only-binary=:all: \
             --requirement ci/requirements.txt
+          python -m pip install --disable-pip-version-check \
+            --require-hashes --only-binary=:all: \
+            --requirement precheck/requirements.txt
           npm ci --ignore-scripts --prefix ci
           markdownlint_bin="${GITHUB_WORKSPACE}/ci/node_modules/.bin"
           printf '%s\n' "${markdownlint_bin}" >>"${GITHUB_PATH}"

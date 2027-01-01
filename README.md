@@ -51,6 +51,23 @@ make precheck-kubeconfig   # one-hour token for a dry-run-only account
 The result is `passed`, `rejected` or `error`. The Python setup is described
 under Development.
 
+### From Claude Code
+
+The same check is available as an MCP tool, `check_deployment`.
+
+```bash
+python3 -m venv ~/.venvs/golden-path-precheck
+~/.venvs/golden-path-precheck/bin/pip install --require-hashes \
+  -r precheck/requirements.txt
+make precheck-kubeconfig
+claude mcp add --scope user golden-path-precheck -- \
+  "$HOME/.venvs/golden-path-precheck/bin/python" "$PWD/precheck/mcp_server.py"
+claude mcp list
+```
+
+The server reads `../golden-path-gitops`. The tool can only choose which `dev`
+overlay to check, and the token expires after one hour.
+
 ## How it works
 
 ```mermaid
@@ -63,7 +80,8 @@ flowchart LR
 
 ## Development
 
-The unit tests in `precheck/` need Python 3 with PyYAML:
+The unit tests in `precheck/` need Python 3 with PyYAML. The MCP tests are
+skipped unless `precheck/requirements.txt` is also installed:
 
 ```bash
 python3 -m venv /tmp/precheck-venv

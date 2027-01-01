@@ -307,25 +307,29 @@ def check(gitops, overlay, context=DEFAULT_CONTEXT, kubectl=None):
     return result
 
 
+def evaluate(gitops, overlay, context=DEFAULT_CONTEXT):
+    """Like check(), but every failure becomes an "error" verdict."""
+    try:
+        return check(gitops, overlay, context)
+    except CheckError as error:
+        return {"verdict": "error", "error": str(error)}
+    except Exception as error:  # never let a bug look like a verdict
+        return {"verdict": "error", "error": f"internal: {type(error).__name__}"}
+
+
+def default_gitops():
+    return Path(__file__).resolve().parents[2] / "golden-path-gitops"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("overlay", help="path inside the GitOps folder")
-    parser.add_argument(
-        "--gitops",
-        default=Path(__file__).resolve().parents[2] / "golden-path-gitops")
+    parser.add_argument("--gitops", default=default_gitops())
     parser.add_argument("--context", default=DEFAULT_CONTEXT)
     args = parser.parse_args(argv)
-    try:
-        result = check(args.gitops, args.overlay, args.context)
-    except CheckError as error:
-        print(json.dumps({"verdict": "error", "error": str(error)}, indent=2))
-        return 2
-    except Exception as error:  # never let a bug look like a verdict
-        print(json.dumps(
-            {"verdict": "error", "error": f"internal: {type(error).__name__}"}))
-        return 2
+    result = evaluate(args.gitops, args.overlay, args.context)
     print(json.dumps(result, indent=2))
-    return 0 if result["verdict"] == "passed" else 1
+    return {"passed": 0, "rejected": 1}.get(result["verdict"], 2)
 
 
 if __name__ == "__main__":
