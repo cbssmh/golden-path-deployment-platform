@@ -68,6 +68,9 @@ claude mcp list
 The server reads `../golden-path-gitops`. The tool can only choose which `dev`
 overlay to check, and the token expires after one hour.
 
+Why it is built this way, and what it does not cover:
+[pre-deploy check design](docs/precheck-design.md).
+
 ## How it works
 
 ```mermaid
