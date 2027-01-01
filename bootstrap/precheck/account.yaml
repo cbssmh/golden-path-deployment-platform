@@ -1,0 +1,64 @@
+---
+# Account for the pre-deploy check. It may only send server dry runs.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: precheck
+  namespace: dev
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: precheck
+  namespace: dev
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: precheck
+  namespace: dev
+subjects:
+  - kind: ServiceAccount
+    name: precheck
+    namespace: dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: precheck
+---
+# RBAC cannot express "dry run only", so admission refuses everything else.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: precheck-dry-run-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE, DELETE]
+        resources: ["*/*"]
+  matchConditions:
+    - name: precheck-account
+      expression: >-
+        request.userInfo.username == 'system:serviceaccount:dev:precheck'
+  validations:
+    - expression: has(request.dryRun) && request.dryRun
+      message: The precheck account may only send dry runs.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: precheck-dry-run-only
+spec:
+  policyName: precheck-dry-run-only
+  validationActions: [Deny]

@@ -1,9 +1,9 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help prerequisites cluster-create argocd-install argocd-projects bootstrap verify demo service-a-check lint validate verify-gitops-release ci destroy
+.PHONY: help prerequisites cluster-create argocd-install argocd-projects bootstrap verify demo service-a-check precheck-kubeconfig lint validate verify-gitops-release ci destroy
 
 help:
-	@echo "Targets: prerequisites cluster-create argocd-install argocd-projects bootstrap verify demo service-a-check lint validate verify-gitops-release ci destroy"
+	@echo "Targets: prerequisites cluster-create argocd-install argocd-projects bootstrap verify demo service-a-check precheck-kubeconfig lint validate verify-gitops-release ci destroy"
 
 prerequisites:
 	@./scripts/check-prerequisites.sh
@@ -28,6 +28,9 @@ demo:
 
 service-a-check:
 	@./scripts/check-service-a.sh
+
+precheck-kubeconfig:
+	@./scripts/precheck-kubeconfig.sh
 
 lint:
 	@./scripts/lint.sh

@@ -2,7 +2,8 @@
 """Check a GitOps overlay against the local cluster's rules before pushing it.
 
 Only server-side dry runs are used, so nothing is saved. When in doubt the
-result is an error, never "passed".
+result is an error, never "passed". The cluster is reached only as the precheck
+account, through the file written by "make precheck-kubeconfig".
 
 Exit codes: 0 passed, 1 rejected, 2 could not check.
 """
@@ -21,6 +22,7 @@ import yaml
 NAMESPACE = "dev"
 DEFAULT_CONTEXT = "kind-golden-path"
 TIMEOUT_SECONDS = 30
+ACCOUNT = f"system:serviceaccount:{NAMESPACE}:precheck"
 MESSAGE_LIMIT = 1000
 ALLOWED_KINDS = {"Deployment", "Service", "ConfigMap"}
 KUSTOMIZATION_NAMES = ("kustomization.yaml", "kustomization.yml", "Kustomization")
@@ -51,17 +53,30 @@ class CheckError(Exception):
     """The overlay could not be checked."""
 
 
-def run_kubectl(args, stdin=None):
-    try:
-        done = subprocess.run(
-            ["kubectl", *args], input=stdin, capture_output=True, text=True,
-            timeout=TIMEOUT_SECONDS, check=False,
-        )
-    except FileNotFoundError:
-        raise CheckError("kubectl is not installed") from None
-    except subprocess.TimeoutExpired:
-        raise CheckError("kubectl timed out; is the cluster running?") from None
-    return done.returncode, done.stdout, done.stderr
+def kubeconfig_path():
+    return Path.home() / ".kube" / "golden-path-precheck"
+
+
+def kubectl_with(kubeconfig):
+    """A kubectl runner that uses this kubeconfig only, never the default one."""
+    if not Path(kubeconfig).is_file():
+        raise CheckError("no precheck kubeconfig, run 'make precheck-kubeconfig'")
+
+    def run_kubectl(args, stdin=None):
+        try:
+            # input="" keeps kubectl from waiting at a username prompt.
+            done = subprocess.run(
+                ["kubectl", "--kubeconfig", str(kubeconfig), *args],
+                input=stdin or "", capture_output=True, text=True,
+                timeout=TIMEOUT_SECONDS, check=False,
+            )
+        except FileNotFoundError:
+            raise CheckError("kubectl is not installed") from None
+        except subprocess.TimeoutExpired:
+            raise CheckError("kubectl timed out; is the cluster running?") from None
+        return done.returncode, done.stdout, done.stderr
+
+    return run_kubectl
 
 
 def short(text):
@@ -122,6 +137,21 @@ def check_cluster(kubectl, context):
         raise CheckError(f"cannot find the API server of {context}") from None
     if urlparse(server).hostname != "127.0.0.1":
         raise CheckError("the API server is not on 127.0.0.1")
+
+
+def check_identity(kubectl, context):
+    code, out, err = kubectl(
+        ["--context", context, "auth", "whoami", "-o", "json"])
+    if code != 0:
+        raise CheckError(
+            "cannot sign in to the cluster (is it running, or has the token "
+            f"expired? run 'make precheck-kubeconfig'): {short(err)}")
+    try:
+        name = json.loads(out)["status"]["userInfo"]["username"]
+    except (ValueError, KeyError, TypeError):
+        raise CheckError("cannot read the signed-in account") from None
+    if name != ACCOUNT:
+        raise CheckError(f"the kubeconfig must belong to {ACCOUNT}, not {name}")
 
 
 def dry_run_create(kubectl, context, manifest):
@@ -233,7 +263,7 @@ def ask(kubectl, context, manifest, stage, target, result):
     return None
 
 
-def check(gitops, overlay, context=DEFAULT_CONTEXT, kubectl=run_kubectl):
+def check(gitops, overlay, context=DEFAULT_CONTEXT, kubectl=None):
     root = Path(gitops).resolve()
     if not root.is_dir():
         raise CheckError("GitOps folder not found")
@@ -243,7 +273,9 @@ def check(gitops, overlay, context=DEFAULT_CONTEXT, kubectl=run_kubectl):
     if not directory.is_dir():
         raise CheckError(f"overlay not found: {overlay}")
     check_sources(directory, root)
+    kubectl = kubectl or kubectl_with(kubeconfig_path())
     check_cluster(kubectl, context)
+    check_identity(kubectl, context)
     check_rules_installed(kubectl, context)
 
     result = {"verdict": "passed", "violations": [], "warnings": [],

@@ -38,6 +38,19 @@ make destroy     # delete the cluster
 A rejection may name only the first broken rule, so you can hit another one
 after fixing it.
 
+## Check a change before pushing
+
+`precheck/` asks the cluster whether an overlay of `golden-path-gitops` would be
+accepted, without saving anything.
+
+```bash
+make precheck-kubeconfig   # one-hour token for a dry-run-only account
+/tmp/precheck-venv/bin/python precheck/precheck.py services/service-a/overlays/dev
+```
+
+The result is `passed`, `rejected` or `error`. The Python setup is described
+under Development.
+
 ## How it works
 
 ```mermaid
